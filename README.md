@@ -18,7 +18,7 @@ XLSX veya CSV yükleyin. BOM düzenleme, manuel teklif, sipariş tablosu, JSON k
 2. Geliştirici modunu açıp **Paketlenmemiş öğe yükle** ile `extension` klasörünü seçin.
 3. Uygulama sayfasını yenileyin, tedarikçileri seçin ve **Ürünleri ara** düğmesine basın.
 
-Eklenti tedarikçi sayfalarını tarayıcıda okur. Özdisan MLCC aramasında kapasitans, kılıf, gerilim ve stok filtreleri kullanılır. Gerekli adedi karşılayan stoklar öne gelir. Karşılaştırmada tolerans gösterilir ve daha geniş tolerans teknik teyit gerektirir. Yalnızca stok yoksa veya teknik bilgi eksikse mevcut adayları inceleyebilir ve teklifi elle güncelleyebilirsiniz. Tedarikçi, sayfada giriş veya erişim doğrulaması isteyebilir.
+Eklenti tedarikçi sayfalarını tarayıcıda okur. Özdisan SMD direnç aramasında kılıf, direnç değeri ve stok filtreleri kullanılır. MLCC aramasında kapasitans, kılıf, gerilim ve stok filtreleri kullanılır. Gerekli adedi karşılayan stoklar öne gelir. Karşılaştırmada tolerans gösterilir ve daha geniş tolerans teknik teyit gerektirir. Yalnızca stok yoksa veya teknik bilgi eksikse mevcut adayları inceleyebilir ve teklifi elle güncelleyebilirsiniz. Tedarikçi, sayfada giriş veya erişim doğrulaması isteyebilir.
 
 Önceki çalışmanızı farklı bir tarayıcı veya portta açmak için **Çalışmayı JSON kaydet** ve **Çalışma aç** seçeneklerini kullanın.
 

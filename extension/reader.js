@@ -144,6 +144,7 @@ function readOzdisanTiers(doc, body) {
   let quantity=null;
   if(supplier==='Özdisan'){
    fieldsFromLabels(body,f,[['brand','Üretici Firma'],['mpn','Üretici Ürün Kodu'],['notes','Ürün Açıklaması'],['actualPackage','Kılıf / Kasa'],['ratedTolerance','Tolerans'],['ratedDielectric','Dielektrik Malzeme']]);
+   fieldsFromLabels(body,f,[['ratedResistance','Direnç Değeri'],['ratedResistance','Resistance']]);
    if(!f.brand)fieldsFromLabels(body,f,[['brand','Manufacturer Name'],['brand','Manufacturer']]);
    if(!f.notes)fieldsFromLabels(body,f,[['notes','Product Description']]);
    f.mpn=f.mpn||labelValue(body,'Manufacturer Part Number')||labelValue(body,'Manufacturer Product Code')||h1;

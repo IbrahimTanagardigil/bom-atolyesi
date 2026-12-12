@@ -3,7 +3,7 @@
  const local=location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname);
 
  if(!local||window.top!==window||!/^\/(?:index\.html)?$/.test(location.pathname))return;
- const announce = id => window.postMessage({channel:'BOM_BROWSER_LINK_V1',id,type:'ready',version:7},location.origin);
+ const announce = id => window.postMessage({channel:'BOM_BROWSER_LINK_V1',id,type:'ready',version:8},location.origin);
  let pending = false;
  window.addEventListener('message',async event => {
   const m = event.data;

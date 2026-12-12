@@ -64,6 +64,10 @@
 const clean=s=>String(s??'').trim();
 const key=s=>clean(s).toLocaleLowerCase('tr-TR').replace(/[ıİ]/g,'i').replace(/[^a-z0-9]/g,'');
 function valueNumber(s,type){
+ if(type==='R'){
+  const ohms=clean(s).match(/^(\d+(?:[.,]\d+)?)\s*([ukKmMµμGg]?)\s*(?:[ΩΩ]|[Oo][Hh][Mm][Ss]?)$/u);
+  if(ohms)return Number(ohms[1].replace(',','.'))*({'':1,u:1e-6,'µ':1e-6,'μ':1e-6,m:1e-3,k:1e3,K:1e3,M:1e6,G:1e9,g:1e9}[ohms[2]]);
+ }
  s=clean(s).replace(/[µμ]/g,'u').replace(/[ΩΩ]/g,'').replace(/,/g,'.').replace(/\s/g,'');
  if(type==='R'){
   let m=s.match(/^(\d+)([RrKkMm])(\d+)$/);if(m)return Number(m[1]+'.'+m[3])*({r:1,k:1e3,m:1e6}[m[2].toLowerCase()]);

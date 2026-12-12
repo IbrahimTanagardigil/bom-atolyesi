@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BOM Atölyesi Tarayıcı Yardımcısı (Yerel)",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "minimum_chrome_version": "102",
   "description": "BOM Atölyesi için seçili tedarikçilerde arama ve ürün bilgisi okuma.",
   "permissions": [

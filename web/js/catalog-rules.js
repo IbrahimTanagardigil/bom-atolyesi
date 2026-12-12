@@ -12,6 +12,10 @@
   {name:'TME',region:'GLOBAL',home:'https://www.tme.eu/tr/',domains:['tme.eu'],path:/\/(?:tr|en)\/details\/[^/]+\//i}
  ];
  const find=name=>sites.find(site=>site.name===name);
+ const ozdisanCategories={
+  C:'/ps/smt-smd-ve-mlcc-kapasitorler-184',
+  R:'/ps/smt-smd-ve-cip-direncler-194'
+ };
  function belongs(site,url){
   return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
    site.domains.some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain));
@@ -31,7 +35,7 @@
   const ids=new Set((group.rows||[]).filter(r=>!r.supplier||/lcsc|jlcpcb|lcsc electronics/i.test(r.supplier)).map(r=>String(r.supplierPart||'').trim().toUpperCase()).filter(s=>/^C\d+$/.test(s)));
   return ids.size===1?site.home+'product-detail/'+[...ids][0]+'.html':'';
  }
- root.BOMCatalogSites={sites,find,belongs,product,supplierPartUrl};
+ root.BOMCatalogSites={sites,find,belongs,product,supplierPartUrl,ozdisanCategories};
 })(globalThis);
 
 
@@ -42,13 +46,13 @@
  const numericPattern = {
   C: /(?<![\w.])\d+(?:[.,]\d+)?\s*[pnumµμ]?F\b/gi,
   L: /(?<![\w.])\d+(?:[.,]\d+)?\s*[pnumµμ]?H\b/gi,
-  R: /(?<![\w.])(?:\d+[RrKkMm]\d+|\d+(?:[.,]\d+)?\s*(?:[kKmM]?\s*(?:Ω|Ω|ohms?)|[RrKkMm](?=\s|$)))(?![\w.])/gi
+  R: /(?<![\w.])(?:\d+[RrKkMm]\d+|\d+(?:[.,]\d+)?\s*(?:[ukKmMµμGg]?\s*(?:Ω|Ω|ohms?)|[RrKkMm](?=\s|$)))(?![\w.])/gi
  };
  function passiveValues(text, type) {
   const pattern = numericPattern[type];
   if (!pattern) return [];
   return (String(text || '').match(pattern) || []).map(value =>
-   root.BOMCore.valueNumber(value.replace(/ohms?/i,''),type)).filter(value => value !== null);
+   root.BOMCore.valueNumber(value,type)).filter(value => value !== null);
  }
  const equal = (a,b) => Math.abs(a-b) <= Math.max(Math.abs(b)*1e-8,1e-15);
  function spec(text, pattern) {
@@ -137,7 +141,9 @@
   const kindLabels = {R:/diren[cç]|resist(?:or|ance)|\bohms?\b|Ω/i,C:/kapasit|kondansat|capacitor|capacitance|cap\.\s*alu|mlcc|\bX[578][RUST]\b/i,L:/end[üu]kt|induct|bobin|choke/i};
   const category = decodeURIComponent(new URL(data.url).pathname.split('/').slice(-2,-1)[0] || '');
   if (!kindLabels[g.type].test(description + ' ' + category.replace(/-/g,' '))) return null;
-  if (!passiveValues(description,g.type).some(value => equal(value,requested.value))) return null;
+  const ratedResistance = g.type==='R' ? root.BOMCore.valueNumber(f.ratedResistance,'R') : null;
+  const observedValues = ratedResistance===null ? passiveValues(description,g.type) : [ratedResistance];
+  if (!observedValues.some(value => equal(value,requested.value))) return null;
   if (/^\d{4}$/.test(expected)) {
    if (observedPackage !== expected) return null;
   } else if (g.fp.length && g.fp.width) {

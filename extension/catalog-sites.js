@@ -12,6 +12,10 @@
   {name:'TME',region:'GLOBAL',home:'https://www.tme.eu/tr/',domains:['tme.eu'],path:/\/(?:tr|en)\/details\/[^/]+\//i}
  ];
  const find=name=>sites.find(site=>site.name===name);
+ const ozdisanCategories={
+  C:'/ps/smt-smd-ve-mlcc-kapasitorler-184',
+  R:'/ps/smt-smd-ve-cip-direncler-194'
+ };
  function belongs(site,url){
   return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
    site.domains.some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain));
@@ -31,5 +35,5 @@
   const ids=new Set((group.rows||[]).filter(r=>!r.supplier||/lcsc|jlcpcb|lcsc electronics/i.test(r.supplier)).map(r=>String(r.supplierPart||'').trim().toUpperCase()).filter(s=>/^C\d+$/.test(s)));
   return ids.size===1?site.home+'product-detail/'+[...ids][0]+'.html':'';
  }
- root.BOMCatalogSites={sites,find,belongs,product,supplierPartUrl};
+ root.BOMCatalogSites={sites,find,belongs,product,supplierPartUrl,ozdisanCategories};
 })(globalThis);

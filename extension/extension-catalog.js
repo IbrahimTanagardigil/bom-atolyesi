@@ -74,11 +74,13 @@ async function scanCatalogPage(name,query,phase,previous=[]){
 }
 
 async function readOzdisanFilters(site,query,criteria,sender,job) {
- if(!criteria||!/^(?:01005|0201|0402|0603|0805|1008|1206|1210|1812|2010|2512)$/.test(criteria.package)||
-    !Number.isFinite(criteria.value)||criteria.value<=0||criteria.value>=1||
+ const type=criteria?.type || 'C';
+ const category=Object.hasOwn(BOMCatalogSites.ozdisanCategories,type) && BOMCatalogSites.ozdisanCategories[type];
+ if(!criteria||!category||!/^(?:01005|0201|0402|0603|0805|1008|1206|1210|1812|2010|2512)$/.test(criteria.package)||
+    !Number.isFinite(criteria.value)||criteria.value<0||(type==='C'?(criteria.value===0||criteria.value>=1):criteria.value>1e12)||
     !Number.isFinite(criteria.voltage)||criteria.voltage<0||criteria.voltage>1000000)return {links:[],unconfirmed:true};
- const url=new URL('/ps/smt-smd-ve-mlcc-kapasitorler-184',site.home);
- url.searchParams.set('s',query);
+ const url=new URL(category,site.home);
+ if(type==='C')url.searchParams.set('s',query);
  const tab=await navigateCatalog(url.href,sender,job);
  const ready=()=>waitComplete(tab.id,job.thorough?6500:2700,
   href=>{try{const u=new URL(href);return BOMCatalogSites.belongs(site,u)&&u.pathname===url.pathname;}catch{return false;}},true);

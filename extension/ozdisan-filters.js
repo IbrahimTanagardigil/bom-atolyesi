@@ -1,6 +1,7 @@
 async function scanOzdisanFilters(criteria, phase) {
  const site=BOMCatalogSites.find('Özdisan'), here=new URL(location.href);
- if(!BOMCatalogSites.belongs(site,here)||here.pathname!=='/ps/smt-smd-ve-mlcc-kapasitorler-184')return {links:[],unconfirmed:true};
+ const type=criteria.type||'C';
+ if(!BOMCatalogSites.belongs(site,here)||here.pathname!==BOMCatalogSites.ozdisanCategories[type])return {links:[],unconfirmed:true};
  const text=el=>(el.innerText||el.textContent||'').trim();
  const norm=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').toLowerCase().replace(/\s*\/\s*/g,' / ').replace(/\s+/g,' ').trim();
  const visible=el=>!!el.getClientRects().length&&!el.disabled;
@@ -16,9 +17,17 @@ async function scanOzdisanFilters(criteria, phase) {
   const m=norm(value).match(/^(\d+(?:[.,]\d+)?)\s*(k?)v(?:dc)?$/);
   return m?Number(m[1].replace(',','.'))*(m[2]?1000:1):NaN;
  };
- const packageMatches=value=>new RegExp('^'+criteria.package+'(?:\\s|$)').test(value);
- const capMatches=value=>exact(capacitance(value),criteria.value);
- const voltMatches=value=>!criteria.voltage||exact(voltage(value),criteria.voltage);
+ const resistance=value=>{
+  const m=value.match(/^(\d+(?:[.,]\d+)?)\s*([ukKmMµμGg]?)\s*(?:[ΩΩ]|[Oo][Hh][Mm][Ss]?)$/u);
+  return m?Number(m[1].replace(',','.'))*({'':1,u:1e-6,'µ':1e-6,'μ':1e-6,m:1e-3,k:1e3,K:1e3,M:1e6,G:1e9,g:1e9}[m[2]]):NaN;
+ };
+ const valueLabel=type==='R'?'direnc degeri':'kapasitans';
+ const packageLabel='kilif / kasa', voltageLabel='voltaj degeri';
+ const packagePattern=new RegExp('^'+criteria.package+'(?:\\s|$)');
+ const packageMatches=value=>packagePattern.test(value)&&(type!=='R'||!/\b(?:wide|reverse|genis|ters)\b/.test(norm(value)));
+ const valueMatches=value=>exact((type==='R'?resistance:capacitance)(value),criteria.value);
+ const voltMatches=value=>type==='R'||!criteria.voltage||exact(voltage(value),criteria.voltage);
+ const partCode=anchors=>anchors.map(a=>text(a)).find(value=>/^[A-Z0-9][A-Z0-9._/+()-]{2,99}$/i.test(value)&&/\d/.test(value)&&/[A-Z]/i.test(value))||'';
 
  function stock(value) {
   if(/stokta yok|stok talep|out of stock/i.test(value))return 0;
@@ -34,19 +43,22 @@ async function scanOzdisanFilters(criteria, phase) {
    if(!visible(table))continue;
    const rows=[...table.querySelectorAll('tr,[role="row"]')].slice(0,105);
    const getCells=row=>[...row.querySelectorAll('td,th,[role="cell"],[role="gridcell"],[role="columnheader"]')];
-   const labels=['stok','kilif / kasa','kapasitans','voltaj degeri','tolerans','dielektrik malzeme'];
+   const labels=['stok',packageLabel,valueLabel,voltageLabel,'tolerans','dielektrik malzeme'];
+   const required=type==='R'?labels.slice(0,3):labels.slice(0,4);
    const header=rows.map(row=>getCells(row).map(cell=>norm(text(cell))))
-    .find(cells=>labels.slice(0,4).every(label=>cells.includes(label)));
+    .find(cells=>required.every(label=>cells.includes(label)));
    if(!header)continue;
    const indices=labels.map(label=>header.indexOf(label));
    for(const row of rows){
     const cells=getCells(row);
     const values=indices.map(i=>i>=0&&cells[i]?text(cells[i]):'');
-    if(!packageMatches(values[1])||!capMatches(values[2])||!voltMatches(values[3]))continue;
-    const url=[...row.querySelectorAll('a[href]')].map(a=>BOMCatalogSites.product(site,a.href,here.href)).find(Boolean);
-    if(!url)continue;
-    found.set(url,{url,stock:stock(values[0]),package:values[1].slice(0,45),
-     capacitance:values[2].slice(0,36),voltage:values[3].slice(0,36),
+    if(!packageMatches(values[1])||!valueMatches(values[2])||!voltMatches(values[3]))continue;
+    const anchors=[...row.querySelectorAll('a[href]')].filter(a=>BOMCatalogSites.product(site,a.href,here.href));
+    if(!anchors.length)continue;
+    const url=BOMCatalogSites.product(site,anchors[0].href,here.href);
+    const mpn=partCode(anchors.filter(a=>BOMCatalogSites.product(site,a.href,here.href)===url));
+    found.set(url,{url,mpn,stock:stock(values[0]),package:values[1].slice(0,45),
+     [type==='R'?'resistance':'capacitance']:values[2].slice(0,36),voltage:values[3].slice(0,36),
      tolerance:values[4].slice(0,35),dielectric:values[5].slice(0,35)});
    }
   }
@@ -63,9 +75,12 @@ async function scanOzdisanFilters(criteria, phase) {
      const siblings=new Set([...card.querySelectorAll('a[href]')].map(a=>BOMCatalogSites.product(site,a.href,here.href)).filter(Boolean));
      if(siblings.size!==1)break;
      const lines=raw.split('\n').map(line=>line.trim());
-     const pack=lines.find(packageMatches),cap=lines.find(capMatches),rated=lines.find(line=>Number.isFinite(voltage(line))&&voltMatches(line));
-     if(!pack||!cap||criteria.voltage&&!rated)continue;
-     found.set(url,{url,stock:listing?stock(listing[1]):0,package:pack,capacitance:cap,voltage:rated||'',
+     const pack=lines.find(packageMatches),value=lines.find(valueMatches);
+     const rated=type==='C'&&lines.find(line=>Number.isFinite(voltage(line))&&voltMatches(line));
+     if(!pack||!value||type==='C'&&criteria.voltage&&!rated)continue;
+     found.set(url,{url,mpn:partCode([...card.querySelectorAll('a[href]')].filter(a=>BOMCatalogSites.product(site,a.href,here.href)===url)),
+      stock:listing?stock(listing[1]):0,package:pack,
+      [type==='R'?'resistance':'capacitance']:value,voltage:rated||'',
       tolerance:lines.find(line=>/^±\s*\d+(?:[.,]\d+)?\s*%$/.test(line))||'',
       dielectric:lines.find(line=>/^(?:C0G|NP0|X[578][RUST]|Y5V|Z5U)\b/i.test(line))||''});
      break;
@@ -83,16 +98,20 @@ async function scanOzdisanFilters(criteria, phase) {
  }
 
  function optionIn(label, matches) {
-  const headings=[...document.querySelectorAll('h4,h5,h6,legend,label,[role="heading"],span,div')];
-  for(const el of headings){
-   if(!visible(el)||norm(text(el).slice(0,75))!==label||[...el.children].some(child=>norm(text(child).slice(0,75))===label))continue;
+  const headings=[...document.querySelectorAll('h3,h4,h5,h6,legend,label,[role="heading"],span,div')].filter(el=>
+   el.textContent.length<90&&visible(el)&&[packageLabel,valueLabel,voltageLabel,'tolerans','guc','uretici firma'].includes(norm(text(el)))&&
+   ![...el.children].some(child=>norm(text(child))===norm(text(el))));
+  for(const el of headings.filter(el=>norm(text(el))===label)){
    for(let box=el.parentElement,level=0;box&&level<5;box=box.parentElement,level++){
-    if(text(box).length>8000)break;
-    const options=[...box.querySelectorAll('label,button,li,[role="option"],[role="checkbox"],span,div')].filter(item=>{
+    if(headings.some(other=>other!==el&&norm(text(other))!==label&&box.contains(other))||box.querySelector('table,[role="grid"]'))break;
+    const options=[...box.querySelectorAll('option,label,button,li,[role="option"],[role="checkbox"],span,div')].filter(item=>{
+     if(item.textContent.length>90)return false;
      const value=text(item);
-     return visible(item)&&value.length<60&&matches(value)&&![...item.children].some(child=>text(child)===value);
+     const list=item.closest('select');
+     const available=item.matches('option')?!!list&&visible(list)&&!item.disabled&&!item.hidden:visible(item);
+     return available&&value.length<60&&matches(value)&&![...item.children].some(child=>text(child)===value);
     });
-    const ranked=options.find(item=>item.matches('button,label,[role="option"],[role="checkbox"],li'))||options[0];
+    const ranked=options.find(item=>item.matches('option,button,label,[role="option"],[role="checkbox"],li'))||options[0];
     if(ranked)return ranked;
    }
   }
@@ -100,6 +119,14 @@ async function scanOzdisanFilters(criteria, phase) {
  }
 
  function select(option) {
+  if(option.matches('option')){
+   if(option.selected)return;
+   option.selected=true;
+   const list=option.closest('select');
+   list.dispatchEvent(new Event('input',{bubbles:true}));
+   list.dispatchEvent(new Event('change',{bubbles:true}));
+   return;
+  }
   const clickable=option.closest('li,label,button,[role="option"],[role="checkbox"]')||option;
   const input=clickable.matches('label')?clickable.control:clickable.querySelector('input[type="checkbox"]');
   if(input?.checked||['true','checked'].includes(clickable.getAttribute('aria-checked'))||clickable.getAttribute('aria-selected')==='true')return;
@@ -111,7 +138,7 @@ async function scanOzdisanFilters(criteria, phase) {
    if(blocked())return {error:'Tedarikçi tarayıcıda erişim doğrulaması istiyor.'};
    const rows=tableRows();
    if(rows.some(row=>row.stock>0)||i>=14&&rows.length)return result(rows,true);
-   if(/0\s+sonuç|sonuç bulunamadı|ürün bulunamadı/i.test((document.body?.innerText||'').slice(0,12000)))break;
+   if(i>=4&&/(?:^|\n)\s*0\s+(?:sonuç|ürün)\b|sonuç bulunamadı|ürün bulunamadı/i.test((document.body?.innerText||'').slice(0,12000)))break;
    await sleep(250);
   }
   return result(tableRows(),true);
@@ -127,12 +154,19 @@ async function scanOzdisanFilters(criteria, phase) {
   await sleep(250);
  }
  if(!apply)return result(rows,false);
- const filters=[['kilif / kasa',packageMatches],['kapasitans',capMatches]];
- if(criteria.voltage)filters.push(['voltaj degeri',voltMatches]);
+ const filters=[[packageLabel,packageMatches],[valueLabel,valueMatches]];
+ if(type==='C'&&criteria.voltage)filters.push([voltageLabel,voltMatches]);
  let selected=0;
  for(const [label,matches] of filters){
-  const option=optionIn(label,matches);
-  if(!option)continue;
+  let option=optionIn(label,matches);
+  for(let i=0;type==='R'&&!option&&i<4;i++){
+   await sleep(200);
+   option=optionIn(label,matches);
+  }
+  if(!option){
+   if(type==='R')return result(rows,false);
+   continue;
+  }
   select(option);
   selected++;
  }

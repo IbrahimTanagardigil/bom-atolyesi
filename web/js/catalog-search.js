@@ -8,15 +8,17 @@ const elapsed=start=>{
  return (seconds>=60?Math.floor(seconds/60)+' dk ':'')+seconds%60+' sn';
 };
 function supplierSearchItems(g){
- const query=BOMCatalogMatch.queryFor(BOMSpecs.effective(g,state.cfg)).queries[0];
+ const effective=BOMSpecs.effective(g,state.cfg);
+ const query=BOMCatalogMatch.queryFor(effective).queries[0];
  return supplierDefinitions().filter(v=>v.domain&&(v.region==='TR'?state.cfg.regionTR:state.cfg.regionGlobal)&&state.cfg.suppliers.includes(v.name)).map(v=>{
   const site=BOMCatalogSites.find(v.name);
   const direct=site&&(BOMCatalogSites.supplierPartUrl(site,g)||
    referencesFor(g,site).find(ref=>Q5.code(ref.mpn)===BOMCatalogMatch.mpnFor(g))?.url);
   const term=v.name==='LCSC' ? BOMCatalogMatch.mpnFor(g)||query : query;
   const native=site?.search&&term;
-  return {name:v.name,url:direct||(native?site.search+encodeURIComponent(term):site?.home||'https://'+v.domain+'/'),
-   action:direct?'ürünü aç':native?'ara':'siteyi aç'};
+  const category=site?.name==='Özdisan'&&ozdisanSearchFor(effective)?BOMCatalogSites.ozdisanCategories[effective.type]:null;
+  return {name:v.name,url:direct||(native?site.search+encodeURIComponent(term):category?new URL(category,site.home).href:site?.home||'https://'+v.domain+'/'),
+   action:direct?'ürünü aç':native?'ara':category?'kategoriyi aç':'siteyi aç'};
  });
 }
 function showCatalogStatus(){
@@ -148,12 +150,17 @@ function catalogStockRank(g,offer) {
 
 function ozdisanSearchFor(g) {
  const value=BOMCatalogMatch.queryFor(g).value, pack=g.fp.family;
- if(g.type!=='C'||!/^\d{4,5}$/.test(pack)||!(value>0&&value<1))return null;
+ if(!BOMCatalogSites.ozdisanCategories[g.type]||!/^(?:01005|0201|0402|0603|0805|1008|1206|1210|1812|2010|2512)$/.test(pack))return null;
+ if(g.type==='R'){
+  if(!Number.isFinite(value)||value<0||value>1e12)return null;
+  return {query:value+' Ohms',criteria:{type:'R',package:pack,value,voltage:0}};
+ }
+ if(!(value>0&&value<1))return null;
  const voltage=g.spec?.voltage||0;
  const units=[[1e-3,'m'],[1e-6,'u'],[1e-9,'n'],[1e-12,'p']];
  const [scale,unit]=units.find(([limit])=>value>=limit*.999999)||units.at(-1);
  const quantity=Number((value/scale).toPrecision(8));
- return {query:quantity+unit+(voltage?' '+voltage+'v':''),criteria:{package:pack,value,voltage}};
+ return {query:quantity+unit+(voltage?' '+voltage+'v':''),criteria:{type:'C',package:pack,value,voltage}};
 }
 
 function catalogTolerances(value) {
@@ -197,7 +204,7 @@ function recordOzdisanList(g,response,need) {
  if(!response.rows?.length)return;
  let url;
  try {url=new URL(response.catalogUrl);}catch{return;}
- if(url.origin!=='https://www.ozdisan.com'||url.pathname!=='/ps/smt-smd-ve-mlcc-kapasitorler-184')return;
+ if(!BOMCatalogSites.belongs(BOMCatalogSites.find('Özdisan'),url)||url.pathname!==BOMCatalogSites.ozdisanCategories[g.type])return;
  const tolerances=[...new Set((response.rows||[]).filter(row=>Number.isFinite(row.stock)&&row.stock>=need)
   .map(row=>catalogTolerances(row.tolerance)).filter(t=>t!==null))].sort((a,b)=>a-b);
  if(tolerances.length||!ozdisanListings.has(g.id))ozdisanListings.set(g.id,{url:url.href,tolerances,applied:response.applied===true});
@@ -262,7 +269,8 @@ async function lookupSupplier(g, site, job, refs, room, budget) {
    const f={...live.fields};
    if(row&&Q5.sameProduct(row.url,live.url)){
     f.actualPackage||=row.package;
-    if(!/\d\s*[pnuµμm]?f\b/i.test(f.notes||''))f.notes=[f.notes,row.capacitance].filter(Boolean).join(' ');
+    if(row.capacitance&&!/\d\s*[pnuµμm]?f\b/i.test(f.notes||''))f.notes=[f.notes,row.capacitance].filter(Boolean).join(' ');
+    if(row.resistance)f.ratedResistance||=row.resistance;
     f.ratedVoltage||=BOMSpecs.rating(f.notes,'V')||row.voltage;
     f.ratedTolerance||=(catalogTolerances(f.notes)===null?'':f.notes.match(/(?:±|\+\/-)\s*\d+(?:[.,]\d+)?\s*%/)[0])||row.tolerance;
     f.ratedDielectric||=row.dielectric;
@@ -286,6 +294,13 @@ async function lookupSupplier(g, site, job, refs, room, budget) {
    }
   }catch(err){
    signal.throwIfAborted();
+   if(row?.resistance&&row.mpn&&row.stock>0&&enabled()&&!staged.has(key)){
+    const fields={mpn:row.mpn,actualPackage:row.package,ratedResistance:row.resistance,ratedTolerance:row.tolerance};
+    const match=BOMCatalogMatch.match(g,{url,fields});
+    if(match)staged.set(key,{site,match,ref:{...fields,supplier:site.name,url,
+     notes:[row.resistance,row.tolerance].filter(Boolean).join(' · '),
+     label:'Kategoride stoklu listeleniyor · ürün sayfasında fiyat ve stok teyidi gerekli',verifiedProduct:true}});
+   }
    error=err.message;
    if(error.includes('HTTP 429'))job.unavailable.set(site.name,error);
   }
@@ -387,10 +402,10 @@ async function startCatalogScan(id, supplier='all', deep=false){
  }
  if(!sites.length||!rows.length){announce('Aranacak kalem ve seçili, desteklenen bir tedarikçi gerekli.');return false;}
  if(!targets.length){announce('Aranacak yeni kalem yok · '+skipped+' stoklu ve fiyatlı kalem atlandı.');return false;}
- if(browserLinkVersion<7){
+ if(browserLinkVersion<8){
   seedReferences(targets,sites);
   catalogScan.waiting=!id;
-  announce('Otomatik arama için Tarayıcı Yardımcısı 1.6.0 sürümünü yükleyip bu sekmeyi yenileyin.');return false;
+  announce('Otomatik arama için Tarayıcı Yardımcısı 1.7.0 sürümünü yükleyip bu sekmeyi yenileyin.');return false;
  }
  if(catalogScan.active)finishCatalogScan('Toplu arama durduruldu. Bulunan teklifler karşılaştırmada.');
  catalogScan.waiting=false;
@@ -551,7 +566,7 @@ document.addEventListener('change',event=>{
  }
 });
 globalThis.addEventListener?.('bom-browser-catalog-ready',()=>{
- if(catalogScan.waiting&&state.cfg.autoCatalogSearch!==false&&browserLinkVersion>=7)void startCatalogScan();
+ if(catalogScan.waiting&&state.cfg.autoCatalogSearch!==false&&browserLinkVersion>=8)void startCatalogScan();
 });
 BOMApp.startCatalogScan=startCatalogScan;
 BOMApp.refreshComparisonOffer=refreshComparisonOffer;

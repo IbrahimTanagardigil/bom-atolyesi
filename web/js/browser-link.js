@@ -14,7 +14,7 @@ if (typeof window !== 'undefined' && window.postMessage) {
     checkSupplierService();
     $('browserLinkInfo').textContent='Tarayıcı bağlantısı hazır · Ürün bilgileri kendi tarayıcınızdan okunur.';
    }
-   if (previous < 7 && browserLinkVersion >= 7 && typeof Event !== 'undefined') {
+   if (previous < 8 && browserLinkVersion >= 8 && typeof Event !== 'undefined') {
     globalThis.dispatchEvent?.(new Event('bom-browser-catalog-ready'));
    }
    return;
